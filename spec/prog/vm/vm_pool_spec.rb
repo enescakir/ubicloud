@@ -30,7 +30,16 @@ RSpec.describe Prog::Vm::VmPool do
       expect(pool.boot_image).to eq("img")
       expect(pool.location_id).to eq(Location::HETZNER_FSN1_ID)
       expect(pool.storage_size_gib).to eq(86)
+      expect(pool.project_id).to be_nil
       expect(st.label).to eq("create_new_vm")
+    end
+
+    it "creates a pool for the given project" do
+      pool = described_class.assemble(
+        size: 3, vm_size: "standard-2", boot_image: "img", location_id: Location::HETZNER_FSN1_ID,
+        storage_size_gib: 86, arch: "x64", project_id:,
+      ).subject
+      expect(pool.project.id).to eq(project_id)
     end
   end
 

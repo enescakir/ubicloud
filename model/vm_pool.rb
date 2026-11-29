@@ -4,6 +4,7 @@ require_relative "../model"
 
 class VmPool < Sequel::Model
   one_to_one :strand, key: :id
+  many_to_one :project
   one_to_many :vms, key: :pool_id, read_only: true
 
   plugin ResourceMethods
@@ -30,9 +31,11 @@ end
 #  storage_size_gib | bigint  | NOT NULL
 #  arch             | arch    | NOT NULL DEFAULT 'x64'::arch
 #  location_id      | uuid    | NOT NULL
+#  project_id       | uuid    |
 # Indexes:
 #  vm_pool_pkey | PRIMARY KEY btree (id)
 # Foreign key constraints:
 #  vm_pool_location_id_fkey | (location_id) REFERENCES location(id)
+#  vm_pool_project_id_fkey  | (project_id) REFERENCES project(id)
 # Referenced By:
 #  vm | vm_pool_id_fkey | (pool_id) REFERENCES vm_pool(id)

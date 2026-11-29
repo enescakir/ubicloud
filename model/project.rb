@@ -428,3 +428,4 @@ end
 #  victoria_metrics_resource | victoria_metrics_resource_project_id_fkey | (project_id) REFERENCES project(id)
 #  vm                        | vm_project_id_fkey                        | (project_id) REFERENCES project(id)
 #  vm_host                   | vm_host_project_id_fkey                   | (project_id) REFERENCES project(id)
+#  vm_pool                   | vm_pool_project_id_fkey                   | (project_id) REFERENCES project(id)

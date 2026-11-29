@@ -3,7 +3,7 @@
 class Prog::Vm::VmPool < Prog::Base
   subject_is :vm_pool
 
-  def self.assemble(size:, vm_size:, boot_image:, location_id:, storage_size_gib:, arch:)
+  def self.assemble(size:, vm_size:, boot_image:, location_id:, storage_size_gib:, arch:, project_id: nil)
     DB.transaction do
       vm_pool = VmPool.create(
         size:,
@@ -12,6 +12,7 @@ class Prog::Vm::VmPool < Prog::Base
         location_id:,
         storage_size_gib:,
         arch:,
+        project_id:,
       )
       Strand.create_with_id(vm_pool, prog: "Vm::VmPool", label: "create_new_vm")
     end

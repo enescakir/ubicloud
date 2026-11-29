@@ -54,18 +54,19 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     else
       label_data["vm_size"]
     end
-    pool = unless skip_pool
+    unless skip_pool
+      # The project's own pools come first, then the shared pools.
       VmPool.where(
         vm_size:,
         boot_image: label_data["boot_image"],
         location_id: Location::GITHUB_RUNNERS_ID,
         storage_size_gib: label_data["storage_size_gib"],
         arch:,
-      ).first
-    end
-
-    if (picked_vm = pool&.pick_vm)
-      return picked_vm
+      ).where(Sequel.|({project_id: project.id}, {project_id: nil})).order(Sequel.asc(:project_id, nulls: :last)).all.each do |pool|
+        if (picked_vm = pool.pick_vm)
+          return picked_vm
+        end
+      end
     end
 
     boot_image = label_data["boot_image"]

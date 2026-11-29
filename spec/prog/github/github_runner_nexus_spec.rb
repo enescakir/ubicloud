@@ -145,6 +145,33 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
       expect(vm.id).to eq(picked_vm.id)
     end
 
+    it "uses the project vm pool before the shared vm pool" do
+      installation.update(allocator_preferences: {})
+      shared_pool = VmPool.create(size: 2, vm_size: "standard-4", boot_image: "github-ubuntu-2404", location_id: Location::GITHUB_RUNNERS_ID, storage_size_gib: 150, arch: "x64")
+      create_vm(pool_id: shared_pool.id, display_state: "running")
+      project_pool = VmPool.create(size: 2, vm_size: "standard-4", boot_image: "github-ubuntu-2404", location_id: Location::GITHUB_RUNNERS_ID, storage_size_gib: 150, arch: "x64", project_id: project.id)
+      project_vm = create_vm(pool_id: project_pool.id, display_state: "running")
+      expect(nx.pick_vm.id).to eq(project_vm.id)
+    end
+
+    it "uses the shared vm pool if the project vm pool has no running vm" do
+      installation.update(allocator_preferences: {})
+      shared_pool = VmPool.create(size: 2, vm_size: "standard-4", boot_image: "github-ubuntu-2404", location_id: Location::GITHUB_RUNNERS_ID, storage_size_gib: 150, arch: "x64")
+      shared_vm = create_vm(pool_id: shared_pool.id, display_state: "running")
+      project_pool = VmPool.create(size: 2, vm_size: "standard-4", boot_image: "github-ubuntu-2404", location_id: Location::GITHUB_RUNNERS_ID, storage_size_gib: 150, arch: "x64", project_id: project.id)
+      create_vm(pool_id: project_pool.id, display_state: "creating")
+      expect(nx.pick_vm.id).to eq(shared_vm.id)
+    end
+
+    it "does not use the vm pool of another project" do
+      installation.update(allocator_preferences: {})
+      other_pool = VmPool.create(size: 2, vm_size: "standard-4", boot_image: "github-ubuntu-2404", location_id: Location::GITHUB_RUNNERS_ID, storage_size_gib: 150, arch: "x64", project_id: Project.create(name: "other").id)
+      other_vm = create_vm(pool_id: other_pool.id, display_state: "running")
+      picked_vm = nx.pick_vm
+      expect(picked_vm.id).not_to eq(other_vm.id)
+      expect(picked_vm.pool_id).to be_nil
+    end
+
     it "uses the premium vm pool if the installation prefers premium runners" do
       pool = VmPool.create(size: 2, vm_size: "premium-4", boot_image: "github-ubuntu-2404", location_id: Location::GITHUB_RUNNERS_ID, storage_size_gib: 150, arch: "x64")
       vm = create_vm(pool_id: pool.id, display_state: "running", family: "premium")
