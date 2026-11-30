@@ -664,7 +664,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
         "Datacenter" => vmh&.data_center,
         "Project" => project.ubid,
         "Console URL" => "#{Config.base_url}#{project.path}/github",
-      }.map { "#{_1}: #{_2}" }.join("\n"),
+      }.compact.map { "#{_1}: #{_2}" }.join("\n"),
     }
   end
 
