@@ -676,6 +676,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
         "VM Pool" => !vm.pool_id.nil?,
         "Location" => vmh&.location&.name,
         "Datacenter" => vmh&.data_center,
+        "Cache Service" => installation.cache_enabled ? "Ubicloud" : "GitHub",
         "Project" => project.ubid,
         "Console URL" => "#{Config.base_url}#{project.path}/github",
       }.compact.map { "#{_1}: #{_2}" }.join("\n"),
