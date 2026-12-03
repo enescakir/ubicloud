@@ -1274,6 +1274,14 @@ RSpec.describe Prog::Vm::Metal::Nexus do
     end
   end
 
+  describe "#transaction_around_run?" do
+    it "is false only for the destroy label" do
+      expect(nx.transaction_around_run?).to be true
+      st.update(label: "destroy")
+      expect(nx.transaction_around_run?).to be false
+    end
+  end
+
   describe "#before_destroy" do
     it "stops billing" do
       adr = Address.create(cidr: "192.168.1.0/24", routed_to_host_id: vm_host.id)
@@ -1811,7 +1819,8 @@ RSpec.describe Prog::Vm::Metal::Nexus do
 
       vm.cores = 0
 
-      expect { nx.destroy }.to raise_error(RuntimeError, "BUG: Number of cores cannot be zero when VM is runing without a slice")
+      capacity_update = catch(:prog_return) { nx.destroy }
+      expect { capacity_update.call }.to raise_error(RuntimeError, "BUG: Number of cores cannot be zero when VM is runing without a slice")
     end
 
     it "skips updating host if host is nil" do
