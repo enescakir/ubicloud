@@ -425,11 +425,13 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     update_billing_record
   end
 
-  # The wait label polls the runner over SSH and the GitHub API. Running it
-  # outside a transaction keeps a database connection from staying open
+  # These labels call the GitHub API or run commands over SSH. Running them
+  # outside a transaction keeps a database transaction from staying open
   # during that I/O.
+  LABELS_OUTSIDE_TRANSACTION = %w[wait_vm setup_environment register_runner start_runner wait destroy].freeze
+
   def transaction_around_run?
-    strand.label != "wait"
+    !LABELS_OUTSIDE_TRANSACTION.include?(strand.label)
   end
 
   label def start
@@ -636,10 +638,12 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
   label def wait_vm
     if spill_unallocated_vm?
       Clog.emit("spilled over unallocated runner", {spilled_over_unallocated_runner: {label: github_runner.label, arch:, repository_name: github_runner.repository_name}})
-      destroy_vm
-      github_runner.update(vm_id: nil, location_id: nil, allocated_at: nil)
-      github_runner.incr_spill_over
-      hop_allocate_vm
+      start_transaction do
+        destroy_vm
+        github_runner.update(vm_id: nil, location_id: nil, allocated_at: nil)
+        github_runner.incr_spill_over
+        hop_allocate_vm
+      end
     end
 
     if project.get_ff_early_jit_registration && vm.allocated_at && !github_runner.encoded_jit_config
@@ -743,9 +747,11 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     return unless known_kernel_boot_bug?
 
     Clog.emit("replacing runner vm on known kernel boot bug", {known_kernel_boot_bug: {github_runner_ubid: github_runner.ubid, repository_name: github_runner.repository_name, vm_ubid: vm.ubid}})
-    github_runner.provision_spare_runner
-    github_runner.incr_destroy
-    nap 0
+    start_transaction do
+      github_runner.provision_spare_runner
+      github_runner.incr_destroy
+      nap 0
+    end
   end
 
   # The old route, taken when the jit config was not generated at wait_vm
@@ -855,10 +861,12 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
     sudo -u runner tee /home/runner/actions-runner/.jit_token > /dev/null
     sudo systemctl start runner-script.service
     COMMAND
-    github_runner.update(ready_at: Time.now, encoded_jit_config: nil)
-    log_registered
 
-    hop_wait
+    start_transaction do
+      github_runner.update(ready_at: Time.now, encoded_jit_config: nil)
+      log_registered
+      hop_wait
+    end
   end
 
   label def wait
@@ -991,24 +999,29 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
       end
     end
 
-    if vm
-      collect_final_telemetry if vm.allocated_at
-      self.vm_family = vm.family
-      destroy_vm
-    end
+    collect_final_telemetry if vm&.allocated_at
 
-    if github_runner.custom_label
-      new_runner_count = Sequel[:allocated_runner_count] - 1
-      updated_rows = GithubCustomLabel
-        .where(name: github_runner.actual_label, installation_id: github_runner.installation_id)
-        .where(new_runner_count >= 0)
-        .update(allocated_runner_count: new_runner_count)
-
-      if updated_rows != 1
-        Clog.emit("failed to decrement custom label allocated runner count", {failed_decrement_custom_label_allocated_runner_count: {actual_label: github_runner.actual_label, label: github_runner.label, installation_id: github_runner.installation_id, repository_name: github_runner.repository_name}})
+    # The custom label decrement is not idempotent, so it must commit together
+    # with the hop.
+    start_transaction do
+      if vm
+        self.vm_family = vm.family
+        destroy_vm
       end
+
+      if github_runner.custom_label
+        new_runner_count = Sequel[:allocated_runner_count] - 1
+        updated_rows = GithubCustomLabel
+          .where(name: github_runner.actual_label, installation_id: github_runner.installation_id)
+          .where(new_runner_count >= 0)
+          .update(allocated_runner_count: new_runner_count)
+
+        if updated_rows != 1
+          Clog.emit("failed to decrement custom label allocated runner count", {failed_decrement_custom_label_allocated_runner_count: {actual_label: github_runner.actual_label, label: github_runner.label, installation_id: github_runner.installation_id, repository_name: github_runner.repository_name}})
+        end
+      end
+      hop_wait_vm_destroy
     end
-    hop_wait_vm_destroy
   end
 
   label def wait_vm_destroy
