@@ -9,8 +9,16 @@ class GithubCompletedWorkflowJob < Sequel::Model
     true
   end
 
-  def github_duration
-    job_completed_at&.-(job_started_at)
+  def billed_duration
+    completed_at - [ready_at, job_started_at].max
+  end
+
+  def billed_minutes
+    (billed_duration / 60).ceil
+  end
+
+  def cost
+    billed_minutes * BillingRate.from_resource_properties("GitHubRunnerMinutes", billed_vm_size, "global", false, completed_at)["unit_price"]
   end
 end
 
