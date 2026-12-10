@@ -5,127 +5,100 @@ permissions:
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-  pull_request:
+    inputs:
+      runs-on:
+        description: Runner label
+        default: ubicloud-premium-4
+      bench-only:
+        description: Benchmarks to run (BENCH_ONLY), empty for all
+        default: compile_redis,posthog_lint,posthog_typecheck,zod_test
+      cpus:
+        description: CPUs for the benchmark (all, whole = 4 threads on 4 cores, split = 4 threads on 2 cores)
+        default: all
 
 jobs:
-  ruby-checks:
+  bench:
     strategy:
       fail-fast: false
       matrix:
-        runs-on: [ubicloud-standard-8, ubicloud-standard-8-arm]
-    name: Ruby checks - ${{matrix.runs-on}}
-    runs-on: ${{matrix.runs-on}}
-    timeout-minutes: 25
+        rep: [1, 2, 3, 4, 5]
+    name: ${{ inputs.runs-on }} ${{ inputs.cpus }} (${{ matrix.rep }})
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 30
 
     steps:
-    - name: Check out code
+    - name: Check out runnersbench
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
+        repository: lockyer-labs/runnersbench
+        ref: e07218504fa8689b17eb35777eda107ea3f54fd1
+        path: runnersbench
         persist-credentials: false
 
-    - name: Set up Clover
-      uses: $/.github/actions/setup-clover
-      with:
-        setup-node: true
+    - name: Show host
+      run: |
+        lscpu | grep -E '^(Model name|CPU\(s\)|Thread|Core|Socket|NUMA node\(s\)|Hypervisor)'
+        free -g
+        head -1 /proc/stat
+        grep -H . /sys/devices/system/cpu/cpu*/topology/thread_siblings_list
 
-    - name: Cache rubocop
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: /home/runner/.cache/rubocop_cache
-        key: ${{ matrix.runs-on }}-rubocop-cache-${{ hashFiles('Gemfile.lock', '.rubocop.yml') }}
-
-    - parallel:
-      - name: Run erb-formatter
-        run: bundle exec rake linter:erb_formatter
-
-      - name: Run rubocop
-        run: bundle exec rake linter:rubocop
-
-      - name: Run linter:openapi
-        run: bundle exec rake linter:openapi
-
-      - name: Run linter:xss_check
-        run: bundle exec rake linter:xss_check
-
-      - name: Run linter:cmd_exec
-        run: bundle exec rake linter:cmd_exec
-
-      - name: Run check_missing_admin_model_specs
-        run: bundle exec rake check_missing_admin_model_specs
-
-      - name: Run annotate
-        run: bundle exec rake annotate
-
-      - name: Refresh sequel caches
-        run: bundle exec rake refresh_sequel_caches
-
-    - name: Check that source code formatters and annotations make no changes
-      run: git diff --stat --exit-code
-
-    - name: Test migrating down
-      run: bundle exec rake _test_down VERSION=20250721
-
-    - name: Test migrating back up
-      run: bundle exec rake _test_up
-
-    - name: Check production puma loads
+    - name: Pick CPUs
+      if: inputs.cpus != 'all'
       env:
-        CLOVER_DATABASE_URL: postgres:///clover_test?user=clover
-      run: ruby bin/production_check
+        CPUS: ${{ inputs.cpus }}
+      run: |
+        python3 - <<'EOF' | tee -a "$GITHUB_ENV"
+        import glob, os
+        def expand(text):
+            cpus = []
+            for part in text.split(","):
+                lo, _, hi = part.partition("-")
+                cpus += range(int(lo), int(hi or lo) + 1)
+            return cpus
+        paths = glob.glob("/sys/devices/system/cpu/cpu[0-9]*/topology/thread_siblings_list")
+        cores = []
+        for p in sorted(paths, key=lambda p: int(p.split("/")[5][3:])):
+            siblings = expand(open(p).read().strip())
+            if siblings not in cores:
+                cores.append(siblings)
+        mode = os.environ["CPUS"]
+        picked = [c[0] for c in cores[:4]] if mode == "whole" else [cpu for c in cores[:2] for cpu in c]
+        assert len(picked) == 4, f"{mode}: cores {cores}"
+        print("BENCH_CPUS=" + ",".join(map(str, picked)))
+        EOF
 
-    - name: Run dataplane tests
-      run: bundle exec rake rhizome_spec
+    - name: Benchmark
+      env:
+        BENCH_ONLY: ${{ inputs.bench-only }}
+        RUNNER_SPEC: '{"label": "${{ inputs.runs-on }}", "rep": ${{ matrix.rep }}}'
+      run: |
+        if [ -n "$BENCH_CPUS" ]; then
+          taskset -c "$BENCH_CPUS" python3 runnersbench/bench/run.py --output "$RUNNER_TEMP/result.json"
+        else
+          python3 runnersbench/bench/run.py --output "$RUNNER_TEMP/result.json"
+        fi
 
-    - name: Archive code coverage results
-      if: failure()
+    - name: Summary
+      run: |
+        python3 - <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+        import json, os
+        r = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "result.json")))
+        b, cpu = r["benchmarks"], r["system"].get("cpu") or {}
+        keys = ["compile_redis", "posthog_lint", "posthog_typecheck", "zod_test"]
+        secs = {k: (b.get(k) or {}).get("seconds") for k in keys}
+        total = None if None in secs.values() else sum(secs.values())
+        print(f"CPU: {cpu.get('model')}, available: {cpu.get('available_cpus')}, steal: {r['cpu_accounting'].get('steal_pct') or 0:.2f}%")
+        single, multi = ((b.get(k) or {}).get("events_per_second") for k in ("cpu_single", "cpu_multi"))
+        if single and multi:
+            print(f"sysbench: 1 thread {single:.0f}, all threads {multi:.0f}, ratio {multi / single:.2f}")
+        print(" ".join(f"{k}={v:.1f}s" if v is not None else f"{k}=error:{(b.get(k) or {}).get('error')}" for k, v in secs.items()))
+        print(f"CI job: {total:.1f}s" if total is not None else "CI job: incomplete")
+        EOF
+
+    - name: Upload result
+      if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: rhizome-code-coverage-report-${{ matrix.runs-on }}
-        path: coverage/
-
-  ruby-specs:
-    strategy:
-      fail-fast: false
-      matrix:
-        runs-on: [ubicloud-standard-8, ubicloud-standard-8-arm]
-        task: [default, frozen_spec]
-    name: Ruby specs - ${{matrix.task}} - ${{matrix.runs-on}}
-    runs-on: ${{matrix.runs-on}}
-    timeout-minutes: 25
-
-    steps:
-    - name: Check out code
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        persist-credentials: false
-
-    - name: Set up Clover
-      uses: $/.github/actions/setup-clover
-
-    - name: Cache spec runtimes
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: tmp/turbo_rspec_runtime.log
-        key: spec-runtime-${{ matrix.runs-on }}-${{ matrix.task }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: spec-runtime-${{ matrix.runs-on }}-${{ matrix.task }}-
-
-    - name: Run controlplane tests
-      run: bundle exec rake ${{ matrix.task }}
-
-    - name: Archive code coverage results
-      if: failure()
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: code-coverage-report-${{ matrix.task }}-${{ matrix.runs-on }}
-        path: coverage/
-
-    - name: Archive CLI golden-file diff
-      if: failure()
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: cli-golden-files-diff-${{ matrix.task }}-${{ matrix.runs-on }}
-        path: cli-golden-files.diff
-        if-no-files-found: ignore
+        name: result-${{ matrix.rep }}
+        path: ${{ runner.temp }}/result.json
+        if-no-files-found: warn
