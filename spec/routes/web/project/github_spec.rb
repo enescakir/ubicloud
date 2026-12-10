@@ -740,12 +740,13 @@ RSpec.describe Clover, "github" do
       within("#repository-#{repository.ubid}") { click_link "Workflow Runs" }
       expect(page).to have_current_path("#{repositories_path}/#{repository.ubid}/runs")
       expect(page.title).to eq "Ubicloud - Workflow Runs"
+      expect(active_tab).to eq ["Repositories"]
 
       click_link "Repositories"
       within("#repository-#{repository.ubid}") { click_link "Job Metrics" }
       expect(page).to have_current_path("#{repositories_path}/#{repository.ubid}/job-metrics")
       expect(page.title).to eq "Ubicloud - Job Metrics"
-      expect(active_tab).to eq []
+      expect(active_tab).to eq ["Repositories"]
 
       click_link "Caches"
       expect(active_tab).to eq ["Caches"]

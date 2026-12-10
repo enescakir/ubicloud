@@ -15,7 +15,7 @@
   "components/tabbar",
   tabs: [
     ["Active Runners", "#{installation_path}/runner"],
-    ["Repositories", "#{installation_path}/repository"],
+    ["Repositories", "#{installation_path}/repository", (true if @repository)],
     ["Caches", "#{installation_path}/cache"],
     ["Settings", "#{installation_path}/setting"]
   ]
