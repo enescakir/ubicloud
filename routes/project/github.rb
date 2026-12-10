@@ -189,7 +189,7 @@ class Clover
         end
 
         r.get web? do
-          @repositories = installation.repositories_dataset.with_runners.order(:name).all
+          @repositories = installation.repositories_dataset.with_runners.reverse(:last_job_at).all
           view "github/repositories"
         end
 

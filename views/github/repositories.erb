@@ -8,13 +8,14 @@
   <%== part(
     "components/table_card",
     id: "repositories",
-    headers: ["Repository", "", ""],
+    headers: ["Repository", "Last Job", "", ""],
     rows:
       @repositories.map do |repository|
         repository_path = "#{repository_path_prefix}/#{repository.ubid}"
         [
           [
             repository.name,
+            humanize_time(repository.last_job_at),
             ["Workflow Runs", {link: "#{repository_path}/runs"}],
             ["Job Metrics", {link: "#{repository_path}/job-metrics"}]
           ],

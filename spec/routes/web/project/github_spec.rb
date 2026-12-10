@@ -752,17 +752,17 @@ RSpec.describe Clover, "github" do
     end
 
     it "lists repositories for the installation with links to their workflow runs and job metrics" do
-      other_repository = GithubRepository.create(name: "test-user/another-repo", installation_id: installation.id)
-      repository
+      other_repository = GithubRepository.create(name: "test-user/another-repo", installation_id: installation.id, last_job_at: Time.now - 3 * 24 * 60 * 60)
+      repository.update(last_job_at: Time.now - 5 * 60)
       other_installation = GithubInstallation.create(installation_id: 456, name: "other-user", type: "User", project_id: project.id)
       GithubRepository.create(name: "other-user/other-repo", installation_id: other_installation.id)
       GithubRepository.create(name: "test-user/no-runner-repo", installation_id: installation.id, last_job_at: GithubRepository::NO_RUNNER_LAST_JOB_CUTOFF - 1)
 
       visit repositories_path
-      expect(page.all("#repositories tbody tr").map { it[:id] }).to eq ["repository-#{other_repository.ubid}", "repository-#{repository.ubid}"]
+      expect(page.all("#repositories tbody tr").map { it[:id] }).to eq ["repository-#{repository.ubid}", "repository-#{other_repository.ubid}"]
       expect(page.all("#repositories tbody td").map(&:text)).to eq [
-        "test-user/another-repo", "Workflow Runs", "Job Metrics",
-        "test-user/test-repo", "Workflow Runs", "Job Metrics",
+        "test-user/test-repo", "5 minutes ago", "Workflow Runs", "Job Metrics",
+        "test-user/another-repo", "3 days ago", "Workflow Runs", "Job Metrics",
       ]
 
       within("#repository-#{repository.ubid}") { click_link "Workflow Runs" }
