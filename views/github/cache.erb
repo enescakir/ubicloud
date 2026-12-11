@@ -15,16 +15,24 @@
       <div id="cache-repository">
         <%== part("github/cache_usage", count: @entries.size, size: @entries.sum { it.size.to_i }, limit_gib: @repository.cache_storage_gib) %>
 
-        <% unless empty %>
-          <div>
+        <div>
+          <%== part(
+            "components/button",
+            text: "Increase Limit",
+            icon: "hero-plus",
+            link: "#{path(@installation)}/repository/#{@repository.ubid}/cache-storage",
+            attributes: {id: "increase-cache-storage-#{@repository.ubid}"}
+          ) %>
+
+          <% unless empty %>
             <% form(action: "#{cache_path}/delete", method: :post, id: "delete-selected-form") do %>
               <%== hidden_inputs("repository" => @repository.ubid) %>
               <%== part("components/button", text: "Delete Selected Cache Entries", type: "danger", icon: "hero-trash") %>
             <% end %>
 
             <%== part("github/cache_delete_all", repository: @repository, hidden_inputs: {"repository" => @repository.ubid}) %>
-          </div>
-        <% end %>
+          <% end %>
+        </div>
       </div>
     <% end %>
 

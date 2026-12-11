@@ -8094,6 +8094,10 @@ dl.stats {
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem;
+
+    a.button svg {
+      margin-inline: 0.125rem 0.375rem;
+    }
   }
 
   #caches:not(:has(#cache-entries :checked)) & #delete-selected-form,
@@ -8235,6 +8239,39 @@ dl.stats {
   a {
     font-weight: 500;
     color: var(--accent-light);
+  }
+}
+
+#cache-storage .card > div {
+  > * + * {
+    margin-top: 1rem;
+  }
+
+  > p {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--text-muted);
+
+    &.status {
+      color: var(--text-secondary);
+    }
+
+    a {
+      font-weight: 600;
+      color: var(--accent);
+
+      &:hover {
+        color: var(--accent-hover);
+      }
+    }
+  }
+
+  .field > div {
+    gap: 0.75rem;
+
+    > .button {
+      flex-shrink: 0;
+    }
   }
 }
 
