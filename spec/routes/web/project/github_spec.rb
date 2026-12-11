@@ -784,6 +784,7 @@ RSpec.describe Clover, "github" do
         "test-user/test-repo", "5 minutes ago", "Workflow Runs", "Job Metrics",
         "test-user/another-repo", "3 days ago", "Workflow Runs", "Job Metrics",
       ]
+      expect(page.find("#repository-#{other_repository.ubid} span", text: "3 days ago")[:title]).to eq other_repository.last_job_at.getutc.strftime("%Y-%m-%d %H:%M:%S UTC")
 
       within("#repository-#{repository.ubid}") { click_link "Workflow Runs" }
       expect(page).to have_current_path("#{repositories_path}/#{repository.ubid}/runs")

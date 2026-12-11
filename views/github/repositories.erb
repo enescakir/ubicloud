@@ -15,7 +15,7 @@
         [
           [
             repository.name,
-            humanize_time(repository.last_job_at),
+            [part("components/time_ago", time: repository.last_job_at), {escape: false}],
             ["Workflow Runs", {link: "#{repository_path}/runs"}],
             ["Job Metrics", {link: "#{repository_path}/job-metrics"}]
           ],
