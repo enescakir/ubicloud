@@ -46,8 +46,20 @@ class Invoice < Sequel::Model
     content["usd_to_eur_rate"]
   end
 
+  def prepayments
+    content["prepayments"] || []
+  end
+
   def total_humanized(cost: self.cost)
-    "%s%0.02f" % [usd_to_eur_rate ? "€" : "$", charge_amount_cents(cost:) / 100.0]
+    humanized_amount(cost)
+  end
+
+  def amount_due_humanized
+    humanized_cents(charge_amount_cents)
+  end
+
+  def humanized_amount(amount)
+    humanized_cents(amount_cents(amount))
   end
 
   def charge_currency
@@ -55,15 +67,11 @@ class Invoice < Sequel::Model
   end
 
   def charge_amount_cents(cost: self.cost)
-    amount = cost.to_f
-    if (rate = usd_to_eur_rate)
-      amount *= rate
-    end
-    (amount.round(2) * 100).round
+    amount_cents(cost) - prepayments.sum { amount_cents(it["amount"]) }
   end
 
   def payable?
-    cost > 0 && status == "unpaid" && ubid != "current"
+    charge_amount_cents > 0 && status == "unpaid" && ubid != "current"
   end
 
   def blob_key
@@ -176,7 +184,7 @@ class Invoice < Sequel::Model
       return true
     end
 
-    amount = content["cost"].to_f.round(2)
+    amount = (cost.to_f - prepayments.sum { it["amount"] }).round(2)
     if amount < Config.minimum_invoice_charge_threshold
       update(status: "below_minimum_threshold")
       Clog.emit("Invoice cost is less than minimum charge cost.", {invoice_below_threshold: {ubid:, cost: amount}})
@@ -252,11 +260,11 @@ class Invoice < Sequel::Model
     persist(pdf)
     messages = case status
     when "below_minimum_threshold"
-      ["Since the invoice total of #{data.total} is below our minimum charge threshold, there will be no charges for this month."]
+      ["Since the invoice amount due of #{data.amount_due} is below our minimum charge threshold, there will be no charges for this month."]
     when "waiting_transfer"
-      ["The invoice amount of #{data.total} is pending payment via bank transfer. Please follow the bank transfer instructions at the bottom of the invoice to complete the payment."]
+      ["The invoice amount of #{data.amount_due} is pending payment via bank transfer. Please follow the bank transfer instructions at the bottom of the invoice to complete the payment."]
     when "paid"
-      ["The invoice amount of #{data.total} will be debited from your credit card on file."]
+      ["The invoice amount of #{data.amount_due} will be debited from your credit card on file."]
     else
       fail "BUG: unexpected invoice status #{status}"
     end
@@ -283,7 +291,7 @@ class Invoice < Sequel::Model
       body: ["We hope this message finds you well.",
         "We've noticed that your credit card on file has been declined with the following errors:",
         *errors.map { "- #{it}" },
-        "The invoice amount of #{data.total} tried be debited from your credit card on file.",
+        "The invoice amount of #{data.amount_due} tried be debited from your credit card on file.",
         "To prevent service disruption, please update your payment information within the next two days.",
         "If you have any questions, please send us a support request via support@ubicloud.com."],
       button_title: "Update Payment Method",
@@ -296,7 +304,7 @@ class Invoice < Sequel::Model
     data = serialized
     Util.send_email(billing_recipients(data.billing_email), "Final Notice: Pay Within #{hours} Hours to Prevent Ubicloud Account Suspension",
       greeting: "Dear #{data.billing_name},",
-      body: ["Your Ubicloud invoice ##{data.invoice_number} for #{data.name}, totaling #{data.total}, is still unpaid.",
+      body: ["Your Ubicloud invoice ##{data.invoice_number} for #{data.name}, totaling #{data.amount_due}, is still unpaid.",
         "If we don't receive the payment within #{hours} hours, by #{deadline.strftime("%B %-d, %Y at %H:%M UTC")}, we will suspend your account and delete your resources.",
         "You can pay the invoice or update your payment method on the billing page of your project.",
         "If you have any questions, please send us a support request via support@ubicloud.com, and include your invoice number."],
@@ -443,6 +451,10 @@ class Invoice < Sequel::Model
       *((is_v2 && data.usd_to_eur_rate) ? [["Total in USD:", data.total_usd], ["Exchange rate:", data.usd_to_eur_rate_string]] : nil),
       ["Total:", data.total],
     ]
+    if is_v2 && !data.prepayments.empty?
+      totals.concat(data.prepayments.map { ["#{it.name}:", "-#{it.amount}"] })
+      totals << ["Amount due:", data.amount_due]
+    end
     totals.compact!
     pdf.table(totals, position: :right, cell_style: {padding: [2, 5, 2, 5], borders: []}) do
       style(column(0), align: :right, font_style: :semibold, text_color: dark_gray)
@@ -502,6 +514,18 @@ class Invoice < Sequel::Model
     receivers = [billing_email]
     receivers.concat(Authorization.allowed_accounts_dataset(project.id, "Project:billing", project).select_map(:email))
     receivers.uniq
+  end
+
+  def amount_cents(amount)
+    amount = amount.to_f
+    if (rate = usd_to_eur_rate)
+      amount *= rate
+    end
+    (amount.round(2) * 100).round
+  end
+
+  def humanized_cents(cents)
+    "%s%0.02f" % [usd_to_eur_rate ? "€" : "$", cents / 100.0]
   end
 
   def vat_treatment(vat_info)
