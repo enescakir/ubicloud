@@ -109,15 +109,11 @@
               <% status_text, status_color = github_workflow_run_status_label(job)
                  started_at = job.job_started_at
                  job_link = "#{run_path}/#{job.job_id}"
-                 duration = if job.completed?
-                   job.duration
-                 elsif job.completed_at && started_at
-                   (job.completed_at - started_at).ceil
-                 end
-                 duration_text = if duration
-                   "Took #{format_time_diff(0, duration)}"
-                 elsif job.status == "in_progress"
-                   "Running for #{format_time_diff(started_at, now)}"
+                 duration = job.billed_duration
+                 duration_text = if job.completed? || job.completed_at
+                   "Took #{format_time_diff(0, duration)}" if duration
+                 elsif duration
+                   "Running for #{format_time_diff(0, duration)}"
                  elsif job.job_created_at
                    "Queued for #{format_time_diff(job.job_created_at, now)}"
                  end %>

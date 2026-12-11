@@ -9,23 +9,23 @@
    label_data = Github.runner_labels[job.label]
    started_at = job.job_started_at
 
+   duration = job.billed_duration
+
    if job.completed?
      runner_ubid = UBID.to_ubid(job.runner_id)
      family = job.vm_family
-     summary = [
-       ["Started In", format_time_diff(job.job_created_at, started_at)],
-       ["Duration", format_time_diff(0, job.billed_duration)],
-       ["Cost", Serializers::InvoiceV2.humanized_cost(job.cost), "(#{job.billed_minutes} min)"]
-     ]
+     cost = [Serializers::InvoiceV2.humanized_cost(job.cost), "(#{job.billed_minutes} min)"]
    else
      runner_ubid = job.ubid
      family = job.vm&.family || label_data["family"]
-     summary = [
-       ["Started In", started_at ? format_time_diff(job.job_created_at, started_at) : "-"],
-       ["Duration", started_at ? format_time_diff([job.ready_at, started_at].max, job.completed_at || Time.now) : "-"],
-       ["Cost", "-", "(pending)"]
-     ]
+     cost = ["-", "(pending)"]
    end
+
+   summary = [
+     ["Started In", started_at ? format_time_diff(job.job_created_at, started_at) : "-"],
+     ["Duration", duration ? format_time_diff(0, duration) : "-"],
+     ["Cost", *cost]
+   ]
 
    data = [
      ["Workflow Run", @run.run_id, {link: run_path}],

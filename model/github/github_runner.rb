@@ -222,6 +222,12 @@ class GithubRunner < Sequel::Model
     !!(job_id || workflow_job)
   end
 
+  def billed_duration
+    if ready_at && (started_at = job_started_at)
+      (completed_at || Time.now) - [ready_at, started_at].max
+    end
+  end
+
   def workflow_run_create_date
     unless (create_date = active_workflow_run_dataset.get(:create_date))
       today = Time.now.utc.to_date
