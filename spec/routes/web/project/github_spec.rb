@@ -39,6 +39,10 @@ RSpec.describe Clover, "github" do
     page.all("nav[aria-label=Breadcrumb] a").map { [it.text, it[:href]] }
   end
 
+  def active_tab
+    page.all("nav[aria-label=Tabs] a.text-orange-600").map(&:text)
+  end
+
   it "disabled when GitHub app name not provided" do
     allow(Config).to receive(:github_app_name).and_return(nil)
 
@@ -587,6 +591,7 @@ RSpec.describe Clover, "github" do
 
       expect(page.status_code).to eq(200)
       expect(page.title).to eq("Ubicloud - Runner #{runner.ubid}")
+      expect(active_tab).to eq ["Active Runners"]
       expect(page).to have_content "my-repo | test-workflow / test-job"
       expect(page).to have_link "View on GitHub", href: "http://github.com/my-repo/actions/runs/456/job/123"
       expect(page.find_by_id("metrics-container")["data-metrics-url"]).to eq("#{project.path}/github/#{installation.ubid}/runner/#{runner.ubid}")
@@ -754,10 +759,6 @@ RSpec.describe Clover, "github" do
 
   describe "repositories" do
     let(:repositories_path) { "#{project.path}/github/#{installation.ubid}/repository" }
-
-    def active_tab
-      page.all("nav[aria-label=Tabs] a.text-orange-600").map(&:text)
-    end
 
     it "shows empty state if the installation has no repositories" do
       visit "#{project.path}/github/#{installation.ubid}/runner"

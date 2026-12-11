@@ -15,7 +15,7 @@
 <%== part(
   "components/tabbar",
   tabs: [
-    ["Active Runners", "#{installation_path}/runner"],
+    ["Active Runners", "#{installation_path}/runner", (true if @runner)],
     ["Repositories", "#{installation_path}/repository", (true if @repository)],
     ["Caches", "#{installation_path}/cache"],
     ["Settings", "#{installation_path}/setting"]
