@@ -2,7 +2,7 @@
 
 <%== render("github/tabbar") %>
 
-<% repository_path_prefix = "#{path(@installation)}/repository" %>
+<% installation_path = path(@installation) %>
 
 <div class="grid gap-6">
   <%== part(
@@ -11,13 +11,12 @@
     headers: ["Repository", "Last Job", "", ""],
     rows:
       @repositories.map do |repository|
-        repository_path = "#{repository_path_prefix}/#{repository.ubid}"
         [
           [
             repository.name,
             [part("components/time_ago", time: repository.last_job_at), {escape: false}],
-            ["Workflow Runs", {link: "#{path(@installation)}/runs?repository=#{repository.ubid}"}],
-            ["Job Metrics", {link: "#{repository_path}/job-metrics"}]
+            ["Workflow Runs", {link: "#{installation_path}/runs?repository=#{repository.ubid}"}],
+            ["Job Metrics", {link: "#{installation_path}/analytics?repository=#{repository.ubid}"}]
           ],
           {id: "repository-#{repository.ubid}"}
         ]
