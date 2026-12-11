@@ -284,8 +284,7 @@ class Clover
         end
 
         r.get web? do
-          @repositories = installation.repositories_dataset.with_runners.reverse(:last_job_at).all
-          view "github/repositories"
+          r.redirect installation, "/runs"
         end
 
         r.on GITHUB_REPOSITORY_NAME_OR_UBID do |repository_name, repository_id|
