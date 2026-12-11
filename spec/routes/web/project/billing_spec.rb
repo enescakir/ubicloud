@@ -675,6 +675,19 @@ RSpec.describe Clover, "billing" do
         expect(find_by_id("billing-usage-caption").text).to eq("Before discounts, credits and VAT.")
       end
 
+      it "shows the prepayments and the amount due on the current usage summary" do
+        allow(Time).to receive(:now).and_return(Time.utc(2026, 11, 15))
+        expect(customers_service).to receive(:retrieve).with(billing_info.stripe_id).and_return({"name" => "John Doe", "address" => {"country" => "US"}, "metadata" => {}}).once
+        billing_record(Time.utc(2026, 11), nil)
+        Prepayment.create(project_id: project.id, name: "Prepaid cache storage for test/repo", amount: 1.5, stripe_payment_intent_id: "pi_1234567890", created_at: Time.utc(2026, 11, 10))
+
+        visit "#{project.path}/billing/invoice/current"
+
+        total = find_by_id("invoice-total").text.delete("$").to_f
+        expect(find_by_id("invoice-prepaid-cache-storage-for-test/repo").text).to eq "-$1.50"
+        expect(find_by_id("invoice-amount-due").text).to eq "$%0.02f" % (total - 1.5)
+      end
+
       it "shows the usage chart but no projected total when nothing keeps running" do
         allow(Time).to receive(:now).and_return(Time.utc(2026, 11, 15))
         expect(customers_service).to receive(:retrieve).with(billing_info.stripe_id).and_return({"name" => "John Doe", "address" => {"country" => "US"}, "metadata" => {}}).once
