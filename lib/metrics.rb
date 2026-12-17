@@ -2,7 +2,9 @@
 
 module Metrics
   TimeSeries = Data.define(:labels, :query)
-  MetricDefinition = Data.define(:name, :description, :unit, :series)
+  MetricDefinition = Data.define(:name, :description, :unit, :series, :stacked) do
+    def initialize(stacked: false, **) = super
+  end
 
   POSTGRES_METRICS = {
     cpu_usage:
@@ -441,19 +443,16 @@ module Metrics
     memory_usage:
     MetricDefinition.new(
       name: "Memory Usage",
-      description: "Memory in use, available, and used for the page cache",
+      description: "Memory used by programs and by the page cache, which the kernel frees when programs need it",
       unit: "bytes",
+      stacked: true,
       series: [
         TimeSeries.new(
           labels: {name: "Used"},
           query: "sum(runner_memory_memused{ubicloud_resource_id=\"$ubicloud_resource_id\"}) * 1024",
         ),
         TimeSeries.new(
-          labels: {name: "Available"},
-          query: "sum(runner_memory_avail{ubicloud_resource_id=\"$ubicloud_resource_id\"}) * 1024",
-        ),
-        TimeSeries.new(
-          labels: {name: "Cached"},
+          labels: {name: "Page cache"},
           query: "sum(runner_memory_cached{ubicloud_resource_id=\"$ubicloud_resource_id\"}) * 1024",
         ),
       ],

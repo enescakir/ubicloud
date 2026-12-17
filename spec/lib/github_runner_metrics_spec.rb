@@ -42,10 +42,12 @@ RSpec.describe GithubRunnerMetrics do
     expect(described_class::GUEST_WRITER.scan(/^      (\w+): \S/).flatten).to eq(described_class::Entry::KEYS)
   end
 
-  it "charts every metric the entry checks expect" do
+  it "charts every metric the entry checks expect, except available memory" do
     queries = Metrics::GITHUB_RUNNER_METRICS.values.flat_map(&:series).map(&:query)
 
-    expect(queries.map { it[/runner_\w+/] }.sort).to eq(described_class::Entry::METRICS.sort)
+    # The memory chart stacks used memory and the page cache, and available
+    # memory includes most of the page cache.
+    expect(queries.map { it[/runner_\w+/] }.sort).to eq((described_class::Entry::METRICS - ["runner_memory_avail"]).sort)
   end
 
   describe ".parse" do

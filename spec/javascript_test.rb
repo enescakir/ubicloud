@@ -537,6 +537,35 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
         end
         expect(message).to eq "Failed to load data. Please refresh the charts to try again."
       end
+
+      it "stacks the memory chart under a line at the memory of the runner" do
+        client = Object.new
+        client.define_singleton_method(:query_range) do |query:, start_ts:, end_ts:|
+          [{"labels" => {}, "values" => [[start_ts, "1048576"], [end_ts, "2097152"]]}]
+        end
+        allow(VictoriaMetricsResource).to receive(:client_for_project).and_return(client)
+        visit_active_job_charts(Time.now - 600)
+
+        chart_state = lambda do |key|
+          JSON.parse(page.evaluate_script(<<~JS))
+            (() => {
+              const chart = echarts.getInstanceByDom(document.getElementById('#{key}-chart'));
+              const series = (chart.getOption().series || []).map(s => [s.name, s.stack, s.areaStyle?.opacity, s.smooth, s.lineStyle.type, [...new Set(s.data.map(d => d[1]))]]);
+              return JSON.stringify({series, max: chart.getModel().getComponent('yAxis', 0).axis.scale.getExtent()[1]});
+            })()
+          JS
+        end
+        keys = %w[memory_usage load_average]
+        deadline = Time.now + 5
+        sleep 0.1 until keys.all? { chart_state.call(it)["series"].any? } || Time.now > deadline
+
+        memory = 8 * 1024**3
+        expect(chart_state.call("memory_usage")).to eq(
+          "series" => [["Used", "total", 0.4, false, "solid", [1048576, 2097152]], ["Page cache", "total", 0.4, false, "solid", [1048576, 2097152]], ["Runner memory (8 GiB)", nil, nil, false, "dashed", [memory]]],
+          "max" => (1.1 * memory).round,
+        )
+        expect(chart_state.call("load_average")["series"]).to eq(%w[1m 5m 15m].map { [it, nil, nil, true, "solid", [1048576, 2097152]] })
+      end
     end
   end
 

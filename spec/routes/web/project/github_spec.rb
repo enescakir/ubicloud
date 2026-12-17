@@ -1352,6 +1352,10 @@ RSpec.describe Clover, "github" do
           expect(container["data-end"]).to eq((now - 5).utc.iso8601)
           expect(page.all("#time-range option").map(&:text)).to eq(["Whole job", "Last 5 minutes", "Last 15 minutes"])
           expect(page.all(".metric-chart").map { it["data-metric-key"] }).to eq(Metrics::GITHUB_RUNNER_METRICS.keys.map(&:to_s))
+
+          attributes = %w[data-metric-stacked data-metric-limit data-metric-limit-name]
+          expect(page.find_by_id("memory_usage-chart").then { |chart| attributes.map { chart[it] } }).to eq(["", (16 * 1024**3).to_s, "Runner memory (16 GiB)"])
+          expect(page.find_by_id("cpu_usage-chart").then { |chart| attributes.map { chart[it] } }).to eq([nil, nil, nil])
         end
 
         it "shows a completed job whose metrics are too old to query without the sidebar" do

@@ -82,4 +82,9 @@ RSpec.describe Github do
   it "can map all aliases to actual tag" do
     expect(described_class.runner_labels.values).to be_all
   end
+
+  it "includes the memory size of the VM size of each label" do
+    labels = described_class.runner_labels
+    expect(labels.values_at("ubicloud", "ubicloud-standard-4-arm", "ubicloud-premium-8").map { it["memory_gib"] }).to eq [8, 12, 32]
+  end
 end

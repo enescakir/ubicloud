@@ -1,4 +1,4 @@
-<%# locals: (resource:, metrics:, running_subject:, nodes: nil, metrics_url: path(resource), available: resource.display_state != "creating", start_time: nil, end_time: nil, window_name: nil) %>
+<%# locals: (resource:, metrics:, running_subject:, nodes: nil, metrics_url: path(resource), available: resource.display_state != "creating", start_time: nil, end_time: nil, window_name: nil, limits: {}.freeze) %>
 <div
   id="metrics-container"
   class="p-6"
@@ -67,6 +67,8 @@
     </div>
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 border-t-0">
       <% metrics.each do |key, metric| %>
+        <% limit_name, limit = limits[key] %>
+
         <div class="metric-chart-card p-4 bg-gray-50 rounded-lg border border-gray-100">
           <div class="flex items-start justify-between">
             <h4 class="text-sm font-medium text-gray-900 mb-2"><%= metric.name %></h4>
@@ -88,6 +90,13 @@
             id="<%= key %>-chart"
             data-metric-key="<%= key %>"
             data-metric-unit="<%= metric.unit %>"
+            <% if metric.stacked %>
+              data-metric-stacked
+            <% end %>
+            <% if limit %>
+              data-metric-limit="<%= limit %>"
+              data-metric-limit-name="<%= limit_name %>"
+            <% end %>
           ></div>
         </div>
       <% end %>

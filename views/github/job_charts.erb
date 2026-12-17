@@ -1,6 +1,7 @@
 <%# locals: (run_path:) %>
 
-<% @enable_echarts = true %>
+<% @enable_echarts = true
+   memory_gib = Github.runner_labels[@job.label]["memory_gib"] %>
 
 <%== part(
   "components/metrics_charts",
@@ -11,5 +12,6 @@
   available: true,
   start_time: @job.job_started_at,
   end_time: @job.job_completed_at || @job.completed_at,
-  window_name: @job.completed? ? "Whole job" : "Since the job started"
+  window_name: @job.completed? ? "Whole job" : "Since the job started",
+  limits: {memory_usage: ["Runner memory (#{memory_gib} GiB)", memory_gib * 1024**3]}
 ) %>

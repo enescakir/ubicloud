@@ -51,7 +51,7 @@ module Github
       labels.transform_values do |v|
         new = (a = v["alias_for"]) ? labels[a] : v
         new["vm_size"] = "#{new["family"]}-#{new["vcpus"]}"
-        Validation.validate_vm_size(new["vm_size"], new["arch"])
+        new["memory_gib"] = Validation.validate_vm_size(new["vm_size"], new["arch"]).memory_gib
         new
       end.freeze
     end

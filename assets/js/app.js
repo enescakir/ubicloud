@@ -804,9 +804,13 @@ function setupMetricsCharts() {
 
   charts.forEach(chart => {
     const metricKey = chart.getAttribute('data-metric-key');
+    const limit = chart.getAttribute('data-metric-limit');
     const chartInstance = {
       key: metricKey,
       unit: chart.getAttribute('data-metric-unit'),
+      stacked: chart.hasAttribute('data-metric-stacked'),
+      limit: limit && Number(limit),
+      limitName: chart.getAttribute('data-metric-limit-name'),
       zoomable,
       chart: echarts.init(chart)
     };
@@ -1044,7 +1048,10 @@ function queryAndUpdateChart(chartInstance, start_time, end_time) {
           type: 'line',
           data: seriesData,
           symbol: 'circle',
-          smooth: true,
+          // Smoothing can draw a stacked area below the one under it.
+          smooth: !chartInstance.stacked,
+          stack: chartInstance.stacked ? 'total' : undefined,
+          areaStyle: chartInstance.stacked ? {opacity: 0.4} : undefined,
           itemStyle: {
             opacity: 0,
           },
@@ -1053,6 +1060,17 @@ function queryAndUpdateChart(chartInstance, start_time, end_time) {
               opacity: 1,
             },
           },
+        });
+      }
+
+      if (chartInstance.limit && chartSeries.length > 0) {
+        chartSeries.push({
+          name: chartInstance.limitName,
+          type: 'line',
+          data: [[start_time.getTime(), chartInstance.limit], [end_time.getTime(), chartInstance.limit]],
+          symbol: 'none',
+          itemStyle: {color: '#6b7280'},
+          lineStyle: {type: 'dashed', width: 1.5},
         });
       }
 
