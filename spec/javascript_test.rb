@@ -451,6 +451,44 @@ RSpec.describe "Web UI JavaScript" do # rubocop:disable RSpec/DescribeClass
       expect(page).to have_css("#cache_enabled_toggle button")
     end
 
+    it "filters the repositories in the repository picker" do
+      api, web, worker = %w[api web worker].map { GithubRepository.create(name: "test-org/#{it}", installation_id: installation.id, last_job_at: Time.now) }
+      visit "#{project.path}/github/#{installation.ubid}/runs"
+
+      expect(page).to have_no_link(web.name)
+      click_button "All repositories"
+      filter = find("#repository-picker input[type=search]")
+      expect(filter).to match_css(":focus")
+      expect(page).to have_link(api.name)
+      expect(page).to have_link(web.name)
+
+      filter.send_keys("WEB")
+      expect(page).to have_link(web.name)
+      expect(page).to have_no_link(api.name)
+      expect(page).to have_no_link(worker.name)
+      expect(page).to have_link("All repositories")
+
+      # Clicking the filter does not close the picker.
+      filter.click
+      expect(page).to have_link(web.name)
+
+      # The owner matches only at the start of the full name.
+      filter.set("org")
+      expect(page).to have_no_link(web.name)
+      expect(page).to have_content("No matching repositories")
+
+      filter.set("test-org/w")
+      expect(page).to have_link(web.name)
+      expect(page).to have_link(worker.name)
+      expect(page).to have_no_link(api.name)
+
+      filter.set("wor")
+      expect(page).to have_no_content("No matching repositories")
+      filter.send_keys(:enter)
+      expect(page).to have_current_path("#{project.path}/github/#{installation.ubid}/runs?repository=#{worker.ubid}")
+      expect(page).to have_button(worker.name)
+    end
+
     describe "runner metrics charts" do
       let(:chart_windows) { Queue.new }
 

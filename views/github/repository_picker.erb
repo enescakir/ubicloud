@@ -22,6 +22,19 @@
     role="menu"
     tabindex="-1"
   >
+    <div class="sticky top-0 bg-white p-2">
+      <input
+        type="search"
+        class="
+          repository-filter block w-full rounded-md border-0 py-1.5 text-sm text-gray-900 shadow-sm ring-1 ring-inset
+          ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-orange-600
+        "
+        placeholder="Filter repositories"
+        aria-label="Filter repositories"
+        autocomplete="off"
+      >
+    </div>
+
     <a
       href="<%= path %>"
       class="block px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50<%= " font-semibold" unless @repository %>"
@@ -33,11 +46,13 @@
       <% @repositories.each do |repository| %>
         <a
           href="<%= path %>?repository=<%= repository.ubid %>"
-          class="block truncate px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50<%= " font-semibold" if repository.id == @repository&.id %>"
+          class="repository-filter-item block truncate px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50<%= " font-semibold" if repository.id == @repository&.id %>"
         >
           <%= repository.name %>
         </a>
       <% end %>
+
+      <p class="repository-filter-empty hidden px-4 py-2.5 text-sm text-gray-500">No matching repositories</p>
     </div>
   </div>
 </div>

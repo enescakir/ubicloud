@@ -40,6 +40,34 @@ $(document).click(function () {
 $(".dropdown").on("click", function (event) {
   event.stopPropagation();
   $(this).toggleClass("active");
+  if ($(this).hasClass("active")) {
+    $(this).find(".repository-filter").trigger("focus");
+  }
+});
+
+$(".repository-filter").on("click", function (event) {
+  event.stopPropagation();
+});
+
+$(".repository-filter").on("input", function () {
+  let query = $(this).val().trim().toLowerCase();
+  let dropdown = $(this).closest(".dropdown");
+  let items = dropdown.find(".repository-filter-item");
+  items.each(function () {
+    let name = $(this).text().trim().toLowerCase();
+    let match = name.slice(name.indexOf("/") + 1).includes(query) || name.startsWith(query);
+    $(this).toggleClass("hidden", !match);
+  });
+  dropdown.find(".repository-filter-empty").toggleClass("hidden", items.not(".hidden").length > 0);
+});
+
+$(".repository-filter").on("keydown", function (event) {
+  if (event.key === "Enter") {
+    let item = $(this).closest(".dropdown").find(".repository-filter-item").not(".hidden").first();
+    if (item.length) {
+      window.location = item.attr("href");
+    }
+  }
 });
 
 $(".toggle-parent-to-active").on("click", function (event) {
