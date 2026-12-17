@@ -24,6 +24,13 @@ class GithubRunner < Sequel::Model
     [Config.github_runner_aws_location_id, Config.github_runner_gcp_location_id].compact
   end
 
+  def self.workflow_name_of_run(run)
+    where(repository_id: run[:repository_id], run_id: run[:run_id], run_attempt: run[:run_attempt])
+      .exclude(workflow_name: nil)
+      .select(:workflow_name)
+      .limit(1)
+  end
+
   dataset_module do
     def total_active_runner_vcpus
       left_join(:strand, id: Sequel[:github_runner][:id])

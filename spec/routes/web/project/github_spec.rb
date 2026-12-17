@@ -846,6 +846,10 @@ RSpec.describe Clover, "github" do
       create_completed_run(503, conclusion: "failure", head_branch: "main", commit_hash: "c" * 40, commit_message: "Fix bug\n\nLonger description")
       create_completed_run(502, conclusion: "action_required", run_started_at: nil, duration: nil)
       create_completed_run(501, conclusion: "cancelled", commit_hash: "d" * 40, actor_login: "dependabot[bot]")
+      GithubRunner.create(installation_id: installation.id, repository_id: repository.id, repository_name: repository.name, label: "ubicloud-standard-2", run_id: 1005, run_attempt: 2, job_id: 1, workflow_name: "Build")
+      create_completed_job(2, run_id: 1004, run_attempt: 1, workflow_name: "Deploy")
+      create_completed_job(3, run_id: 503, run_attempt: 1, workflow_name: nil)
+      create_completed_job(4, run_id: 503, run_attempt: 1)
 
       visit runs_path
 
@@ -854,6 +858,10 @@ RSpec.describe Clover, "github" do
       expect(run_ids).to eq %w[run-1006-1 run-1005-2 run-1004-1 run-1003-1 run-503-1 run-502-1 run-501-1]
       expect(page).to have_link "Older Runs", href: "?repository=#{repository.ubid}&date=#{Time.now.utc.to_date - 7}"
       expect(page.all("#workflow-runs th").map(&:text)).to eq ["Workflow Run", "Trigger", "Branch / Commit", "Timing"]
+
+      expect(page.all("#workflow-runs tbody tr").map { it.first("div.mt-1").text.split(" by ").first }).to eq [
+        "push", "Build pull_request", "Deploy push", "push", "CI push", "push", "push",
+      ]
 
       row = find_by_id("run-1006-1")
       expect(row).to have_content "Queued"
@@ -954,6 +962,7 @@ RSpec.describe Clover, "github" do
         create_completed_run(501, completed_at: now - 300)
         create_completed_run(2501, repository_id: other_repository.id, completed_at: now - 100)
         create_completed_run(502, completed_at: nil)
+        create_completed_job(1, repository_id: other_repository.id, run_id: 2501, run_attempt: 1)
         GithubRepository.create(name: "test-user/no-runner-repo", installation_id: installation.id, last_job_at: GithubRepository::NO_RUNNER_LAST_JOB_CUTOFF - 1)
         other_installation = GithubInstallation.create(installation_id: 456, name: "other-user", type: "User", project_id: project.id)
         GithubRepository.create(name: "other-user/other-repo", installation_id: other_installation.id, last_job_at: now)
@@ -967,6 +976,7 @@ RSpec.describe Clover, "github" do
         expect(run_ids).to eq %w[run-2001-1 run-1001-1 run-2501-1 run-501-1]
         expect(find_by_id("run-2001-1")).to have_content "other-repo push by octocat"
         expect(find_by_id("run-501-1")).to have_content "test-repo push by octocat"
+        expect(find_by_id("run-2501-1")).to have_content "other-repo CI push by octocat"
         expect(find_by_id("run-2501-1")).to have_link "Completed 2501-1", href: "#{project.path}/github/#{installation.ubid}/repository/#{other_repository.ubid}/run/#{today}/2501/1"
         expect(page.find("#repository-picker button").text).to eq "All repositories"
         expect(page.all("#repository-picker a").map { [it.text, it[:href]] }).to eq [

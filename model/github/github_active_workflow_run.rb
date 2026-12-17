@@ -11,6 +11,13 @@ class GithubActiveWorkflowRun < Sequel::Model
   plugin ResourceMethods
   plugin SemaphoreMethods, :destroy
 
+  dataset_module do
+    def with_workflow_name
+      run = Sequel[:github_active_workflow_run]
+      select_append(Sequel.function(:coalesce, GithubRunner.workflow_name_of_run(run), GithubCompletedWorkflowJob.workflow_name_of_run(run)).as(:workflow_name))
+    end
+  end
+
   def completed?
     false
   end

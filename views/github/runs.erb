@@ -56,6 +56,7 @@
         <% else %>
           <% @runs.each do |run| %>
             <% repository_name = @repository ? @repository.name : @repository_names[run.repository_id]
+               workflow_name = run[:workflow_name]
                run_path = "#{installation_path}/repository/#{UBID.to_ubid(run.repository_id)}/run/#{run.create_date}/#{run.run_id}/#{run.run_attempt}" %>
 
             <tr id="run-<%= run.run_id %>-<%= run.run_attempt %>">
@@ -68,9 +69,16 @@
                       <a href="<%= run_path %>" class="text-orange-600 hover:text-orange-700"><%= run.display_title %></a>
                     </div>
 
-                    <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500<%= " 2xl:hidden" if @repository %>">
+                    <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500<%= " 2xl:hidden" if @repository && !workflow_name %>">
                       <% if repository_name && !@repository %>
                         <span class="font-medium text-gray-700"><%= repository_name.delete_prefix("#{@installation.name}/") %></span>
+                        <% if workflow_name %>
+                          <%== part("components/icon", name: "hero-chevron-right", classes: "-mx-1 size-3 shrink-0 text-gray-400") %>
+                        <% end %>
+                      <% end %>
+
+                      <% if workflow_name %>
+                        <span class="min-w-0 truncate font-medium text-gray-700"><%= workflow_name %></span>
                       <% end %>
 
                       <span class="contents 2xl:hidden">

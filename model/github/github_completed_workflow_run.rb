@@ -6,6 +6,12 @@ class GithubCompletedWorkflowRun < Sequel::Model
   plugin DailyPartitionMethods, partition_type: :date
   one_to_many :completed_workflow_jobs, class: :GithubCompletedWorkflowJob, key: [:workflow_run_create_date, :repository_id, :run_id, :run_attempt], primary_key: [:create_date, :repository_id, :run_id, :run_attempt], order: :job_id, read_only: true
 
+  dataset_module do
+    def with_workflow_name
+      select_append(GithubCompletedWorkflowJob.workflow_name_of_run(Sequel[:github_completed_workflow_run]).as(:workflow_name))
+    end
+  end
+
   def completed?
     true
   end

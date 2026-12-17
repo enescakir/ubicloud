@@ -5,6 +5,13 @@ require_relative "../../model"
 class GithubCompletedWorkflowJob < Sequel::Model
   plugin DailyPartitionMethods, partition_type: :date
 
+  def self.workflow_name_of_run(run)
+    where(workflow_run_create_date: run[:create_date], repository_id: run[:repository_id], run_id: run[:run_id], run_attempt: run[:run_attempt])
+      .exclude(workflow_name: nil)
+      .select(:workflow_name)
+      .limit(1)
+  end
+
   def completed?
     true
   end

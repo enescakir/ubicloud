@@ -198,7 +198,7 @@ class Clover
           []
         else
           date = today
-          ds = active_ds.limit(limit + 1)
+          ds = active_ds.with_workflow_name.limit(limit + 1)
           if cursor
             ds = ds.where(Sequel[active_key] <= (repository ? cursor : [at, *cursor]))
             cursor = nil
@@ -210,6 +210,7 @@ class Clover
         if num_active_runs <= limit
           earliest_search_date = [date - 6, oldest_date].max
           ds = completed_ds
+            .with_workflow_name
             .where(create_date: earliest_search_date..date)
             .limit(limit + 1 - num_active_runs)
           ds = ds.where(Sequel[completed_key] <= [repository ? date : at, *cursor]) if cursor
