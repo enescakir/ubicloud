@@ -503,12 +503,19 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
       DB[:github_installation_private_subnet].where(location_id:).count < Config.github_runner_aws_spill_installation_capacity
   end
 
+  # An operator can set the spill over semaphore by hand to override the
+  # automatic spill checks.
+  def spill_forced?
+    spill_over_set? && alien_allowed?
+  end
+
   # If the metal allocator has no host for the VM 45 seconds after it was
   # created, start the runner on AWS instead of letting the job wait longer.
   def spill_unallocated_vm?
-    vm.location_id == Location::GITHUB_RUNNERS_ID &&
-      !vm.allocated_at &&
-      Time.now - vm.created_at > 45 &&
+    return false if vm.location_id != Location::GITHUB_RUNNERS_ID || vm.allocated_at
+    return true if spill_forced?
+
+    Time.now - vm.created_at > 45 &&
       support_alien? &&
       vm.waiting_for_capacity_set? &&
       alien_allowed? &&
@@ -528,8 +535,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
   end
 
   label def wait_concurrency_limit
-    # An operator can set the spill over semaphore by hand to override the checks below.
-    hop_allocate_vm if spill_over_set? && alien_allowed?
+    hop_allocate_vm if spill_forced?
 
     if quota_available?
       hop_apply_custom_label_quota if github_runner.custom_label
@@ -627,7 +633,7 @@ class Prog::Github::GithubRunnerNexus < Prog::Base
 
   label def wait_allocation_slot
     slots = Config.github_runner_allocation_slots
-    hop_allocate_vm if slots == 0
+    hop_allocate_vm if slots == 0 || spill_forced?
 
     waited = Time.now - github_runner.created_at
     usable_slots = slots * (0.5 + 0.5 * [waited / 3600, 1].min)

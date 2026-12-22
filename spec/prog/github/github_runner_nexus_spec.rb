@@ -274,6 +274,13 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
         expect(picked_vm.strand.stack.first["nested_virtualization"]).to be(false)
       end
 
+      it "uses an alien vm for a 2 vCPU label" do
+        runner.update(label: "ubicloud-standard-2")
+        picked_vm = nx.pick_vm
+        expect(picked_vm.vcpus).to eq(2)
+        expect(picked_vm.location.aws?).to be(true)
+      end
+
       it "uses an AMD alien vm for a premium label" do
         installation.update(allocator_preferences: {})
         runner.update(label: "ubicloud-premium-4")
@@ -1353,6 +1360,19 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
       expect { nx.wait_allocation_slot }.to hop("allocate_vm")
     end
 
+    it "hops to allocate_vm without waiting for a slot if the spill over semaphore is set manually" do
+      4.times { create_vm(location_id: Location::GITHUB_RUNNERS_ID, name: "queued-vm-#{it}") }
+      runner.incr_spill_over
+      expect { nx.wait_allocation_slot }.to hop("allocate_vm")
+    end
+
+    it "waits for a slot if the spill over semaphore is set manually and alien runners are disabled for the project" do
+      4.times { create_vm(location_id: Location::GITHUB_RUNNERS_ID, name: "queued-vm-#{it}") }
+      runner.incr_spill_over
+      project.set_ff_no_alien_runners(true)
+      expect { nx.wait_allocation_slot }.to nap
+    end
+
     it "naps for a fixed interval regardless of waiting time" do
       runner.update(created_at: now - 3600)
       4.times { create_vm(location_id: Location::GITHUB_RUNNERS_ID, name: "queued-vm-#{it}") }
@@ -1432,6 +1452,32 @@ RSpec.describe Prog::Github::GithubRunnerNexus do
         runner.update(label: "ubicloud-standard-2")
         expect { nx.wait_vm }.to nap(10)
         expect(runner.reload.spill_over_set?).to be(false)
+      end
+
+      it "spills over 2 vCPU x64 runners without other checks if the spill over semaphore is set manually" do
+        runner.update(label: "ubicloud-standard-2")
+        runner.incr_spill_over
+        vm.update(created_at: now)
+        vm.semaphores_dataset.delete
+        expect(nx).not_to receive(:aws_quota_available?)
+        expect(nx).not_to receive(:aws_spill_capacity_available?)
+        expect { nx.wait_vm }.to hop("allocate_vm")
+        expect(runner.reload.vm_id).to be_nil
+        expect(vm.reload.destroy_set?).to be(true)
+      end
+
+      it "keeps the allocated vm if the spill over semaphore is set manually" do
+        runner.incr_spill_over
+        vm.update(allocated_at: now)
+        expect { nx.wait_vm }.to nap(10)
+        expect(vm.reload.destroy_set?).to be(false)
+      end
+
+      it "keeps waiting if the spill over semaphore is set manually and alien runners are disabled for the project" do
+        runner.incr_spill_over
+        project.set_ff_no_alien_runners(true)
+        expect { nx.wait_vm }.to nap(10)
+        expect(vm.reload.destroy_set?).to be(false)
       end
 
       it "spills over small arm64 runners" do
