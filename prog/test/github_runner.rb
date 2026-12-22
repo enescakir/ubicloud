@@ -52,8 +52,9 @@ class Prog::Test::GithubRunner < Prog::Test::Base
       created_at: Time.now - 8 * 24 * 60 * 60,
     )
 
-    # GCP takes only x64 runners of 8, 16 or 30 vCPUs.
-    size = (provider == "gcp") ? "premium-8" : "standard-2"
+    # GCP takes only x64 runners of 8, 16 or 30 vCPUs, and x64 runners of
+    # 2 vCPUs never go to AWS.
+    size = {"gcp" => "premium-8", "aws" => "standard-4"}.fetch(provider, "standard-2")
     labels = []
     labels << "ubicloud-#{size}-ubuntu-2204" if test_cases.any? { it["name"].include?("2204") }
     labels << "ubicloud-#{size}-ubuntu-2404" if test_cases.any? { it["name"].include?("2404") }
