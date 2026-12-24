@@ -62,6 +62,7 @@
 
   <%== part(
     "components/table_card",
+    id: "active-runners",
     headers: ["Repository", "Runner", "Workflow Job", "", ""],
     rows:
       @runners.map do |runner|

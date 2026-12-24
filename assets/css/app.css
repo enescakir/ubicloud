@@ -7804,6 +7804,12 @@ dl.stats {
   }
 }
 
+#active-runners td:is(:nth-child(1), :nth-child(3)) > p {
+  min-width: 8rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 #spending-cutoff-warning {
   margin-bottom: 1.25rem;
   display: flex;
