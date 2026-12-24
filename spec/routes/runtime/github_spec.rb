@@ -494,6 +494,27 @@ RSpec.describe Clover, "github" do
         expect(entry.reload.committed_at).not_to be_nil
       end
 
+      it "records the size, duration, and speed of the committed upload" do
+        GithubCacheEntry.create(key: "cache-key", version: "key-version", scope: "dev", repository_id: repository.id, created_by: runner.id, upload_id: "upload-id", size: 100, created_at: Time.now - 10)
+        expect(blob_storage_client).to receive(:complete_multipart_upload)
+
+        expect { post "/runtime/github/caches/commit", {etags: ["etag-1"], uploadId: "upload-id", size: 100} }
+          .to change { ApiMetrics.cache_upload_size.get["sum"] }.by(100)
+          .and change { ApiMetrics.cache_upload_duration.get["sum"] }.by_at_least(10)
+          .and change { ApiMetrics.cache_upload_speed.get["+Inf"] }.by(1)
+        expect(last_response.status).to eq(200)
+      end
+
+      it "does not record the upload speed if the database clock is ahead of the web process" do
+        GithubCacheEntry.create(key: "cache-key", version: "key-version", scope: "dev", repository_id: repository.id, created_by: runner.id, upload_id: "upload-id", size: 100, created_at: Time.now + 60)
+        expect(blob_storage_client).to receive(:complete_multipart_upload)
+
+        expect { post "/runtime/github/caches/commit", {etags: ["etag-1"], uploadId: "upload-id", size: 100} }
+          .to change { ApiMetrics.cache_upload_duration.get["+Inf"] }.by(1)
+          .and not_change { ApiMetrics.cache_upload_speed.get["+Inf"] }
+        expect(last_response.status).to eq(200)
+      end
+
       it "fails if the cache entry is deleted while completing multipart upload" do
         entry = GithubCacheEntry.create(key: "cache-key", version: "key-version", scope: "dev", repository_id: repository.id, created_by: runner.id, upload_id: "upload-id", size: 100)
         expect(blob_storage_client).to receive(:complete_multipart_upload) { entry.this.delete(force: true) }

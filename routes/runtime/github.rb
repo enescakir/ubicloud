@@ -204,7 +204,8 @@ class Clover
           fail CloverError.new(503, "ServiceUnavailable", "Service unavailable")
         end
 
-        updates = {committed_at: Time.now}
+        committed_at = Time.now
+        updates = {committed_at:}
         # If the size can not be set with reserveCache, we set it here.
         updates[:size] = size if entry.size.nil?
 
@@ -213,6 +214,8 @@ class Clover
         rescue Sequel::NoExistingObject
           next 204
         end
+
+        ApiMetrics.observe_cache_upload(size:, duration: committed_at - entry.created_at)
 
         {}
       end

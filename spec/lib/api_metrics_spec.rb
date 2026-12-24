@@ -34,6 +34,12 @@ RSpec.describe ApiMetrics do
     Prometheus::Client.config.data_store = original_store
   end
 
+  it "logs and does not raise if recording a cache upload fails" do
+    expect(described_class.cache_upload_size).to receive(:observe).and_raise(Errno::ENOSPC)
+    expect(Clog).to receive(:emit).with("cache upload metrics record failed", Hash).and_call_original
+    expect { described_class.observe_cache_upload(size: 100, duration: 1) }.not_to raise_error
+  end
+
   it "keeps the default store outside the web process" do
     original_store = Prometheus::Client.config.data_store
     Dir.mktmpdir do |dir|
