@@ -87,6 +87,21 @@ RSpec.describe Clover, "github" do
       allow(Aws::S3::Client).to receive(:new).and_return(blob_storage_client)
     end
 
+    describe "request metrics" do
+      def sample_count(handler:, method:, code:)
+        ApiMetrics.request_duration.get(labels: {handler:, method:, code:}).fetch("+Inf")
+      end
+
+      it "labels cache requests with their runtime path" do
+        expect { get "/runtime/github/cache", {keys: "k1", version: "v1"} }
+          .to change { sample_count(handler: "/runtime/github/cache", method: "GET", code: "204") }.by(1)
+        expect { get "/runtime/github/caches" }
+          .to change { sample_count(handler: "/runtime/github/caches", method: "GET", code: "204") }.by(1)
+        expect { post "/runtime/github/caches/commit", {etags: ["etag-1"], uploadId: "upload-id", size: 100} }
+          .to change { sample_count(handler: "/runtime/github/caches/commit", method: "POST", code: "204") }.by(1)
+      end
+    end
+
     describe "reserves cache" do
       it "fails if one of the parameters are missing" do
         [

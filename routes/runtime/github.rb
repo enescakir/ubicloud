@@ -8,6 +8,7 @@ class Clover
 
     # getCacheEntry
     r.get "cache" do
+      env["clover.api_operation"] = "/runtime/github/cache"
       next 204 unless repository.access_key
 
       keys, version = typecast_params.nonempty_str!(%w[keys version].freeze)
@@ -68,6 +69,8 @@ class Clover
 
     r.on "caches" do
       r.is do
+        env["clover.api_operation"] = "/runtime/github/caches"
+
         # listCache
         r.get do
           unless (key = typecast_params.nonempty_str("key"))
@@ -163,6 +166,7 @@ class Clover
 
       # commitCache
       r.post "commit" do
+        env["clover.api_operation"] = "/runtime/github/caches/commit"
         next 204 unless repository.access_key
 
         etags = typecast_params.array!(:nonempty_str, "etags")
