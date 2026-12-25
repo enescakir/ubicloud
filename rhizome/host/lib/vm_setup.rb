@@ -288,6 +288,12 @@ add element inet drop_unused_ip_packets allowed_ipv4_addresses { #{ip_net} }
     # the "ip link add" step generates the MAC addresses randomly,
     # which makes it unsuitable for error message matching. Deleting
     # and recreating the network namespace seems easier and safer.
+    #
+    # The kernel keeps a deleted namespace, and the veth pair in it,
+    # while a process runs in it. Stop the units that an earlier
+    # attempt can have started there. Exit code 5 means that a unit
+    # is not loaded.
+    r "systemctl", "stop", @vm_name, "#{@vm_name}-dnsmasq", expect: [0, 5]
     begin
       r "ip", "netns", "del", @vm_name
     rescue CommandFail => ex
