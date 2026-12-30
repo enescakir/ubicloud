@@ -210,7 +210,7 @@ class Project < Sequel::Model
   end
 
   def current_invoice(since: nil, end_time: Time.now.utc, discounts_and_credits_hashes: nil, billing_info: nil)
-    begin_time = since || invoices_dataset.where(Sequel[:end_time] < end_time).get(:end_time) || Time.utc(end_time.year, end_time.month)
+    begin_time = since || invoices_dataset.where(one_time: false).where(Sequel[:end_time] < end_time).get(:end_time) || Time.utc(end_time.year, end_time.month)
 
     if (invoice = InvoiceGenerator.new(begin_time, end_time, project_ids: [id], discounts_and_credits_hashes:, billing_info:).run.first)
       return invoice

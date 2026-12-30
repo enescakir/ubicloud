@@ -745,6 +745,16 @@ RSpec.describe Prog::Github::GithubRepositoryNexus do
       expect(repository).not_to exist
     end
 
+    it "deletes the cache storage billing record that starts in the next month" do
+      next_month = Time.now + 24 * 60 * 60
+      repository.update_extra_cache_storage_gib(25, from: now - 60 * 60)
+      repository.update_extra_cache_storage_gib(75, from: next_month)
+      current, future = BillingRecord.where(resource_id: repository.id).order(Sequel.function(:lower, :span)).all
+      expect { nx.destroy_cache_entries }.to exit({"msg" => "github repository destroyed"})
+      expect(current.reload.span.end).to be < next_month
+      expect(future).not_to exist
+    end
+
     it "destroys cache entries outside of a transaction and destroys the repository inside a transaction" do
       entry = GithubCacheEntry.create(repository_id: repository.id, key: "k1", version: "v1", scope: "main", upload_id: "upload-123", committed_at: Time.now, created_by: "3c9a861c-ab14-8218-a175-875ebb652f7b")
       st = nx.strand

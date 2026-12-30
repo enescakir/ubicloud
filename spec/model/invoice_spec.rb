@@ -242,6 +242,26 @@ RSpec.describe Invoice do
     end
   end
 
+  describe ".charge_one_time" do
+    it "raises without a failure email if it has no billing info" do
+      expect { invoice.charge_one_time }.to raise_error(CloverError, "We could not charge your card: no payment method")
+      expect(invoice.reload.status).to eq("unpaid")
+      expect(invoice.content["failed_charge_attempts"]).to be_nil
+      expect(Mail::TestMailer.deliveries).to be_empty
+    end
+  end
+
+  describe ".name" do
+    it "names a monthly invoice after its month" do
+      expect(invoice.name).to eq("March 2025")
+    end
+
+    it "names a one-time invoice after its days" do
+      invoice.update(one_time: true, begin_time: Time.utc(2025, 3, 18, 12))
+      expect(invoice.name).to eq("Mar 18-31, 2025")
+    end
+  end
+
   describe ".charge_amount_cents" do
     it "rounds to cents" do
       update_content(cost: 1.005)

@@ -190,6 +190,13 @@ RSpec.describe Project do
       Invoice.create(project_id: project.id, content: {}, begin_time: t, end_time: t - 86400, status: "current", invoice_number: "1", created_at: t - 1)
       expect(project.current_invoice).to be_a Invoice
     end
+
+    it "starts after the last monthly invoice, not after a one-time invoice" do
+      project = described_class.create(name: "dummy-name")
+      Invoice.create(project_id: project.id, content: {}, begin_time: Time.utc(2026, 11), end_time: Time.utc(2026, 12), status: "paid", invoice_number: "1", created_at: Time.utc(2026, 12, 1))
+      Invoice.create(project_id: project.id, content: {}, begin_time: Time.utc(2026, 12, 18), end_time: Time.utc(2027, 1), status: "paid", invoice_number: "2", created_at: Time.utc(2026, 12, 18), one_time: true)
+      expect(project.current_invoice(end_time: Time.utc(2027, 1, 1, 2)).begin_time).to eq(Time.utc(2026, 12))
+    end
   end
 
   describe "#projected_invoice" do

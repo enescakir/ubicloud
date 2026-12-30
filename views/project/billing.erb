@@ -33,7 +33,7 @@ end
           <dt>Last Month</dt>
 
           <dd>
-            <%= (@invoices.count > 1) ? money(@invoices[1].subtotal) : "-" %>
+            <%= (last_month = @invoices.drop(1).find { !it.one_time }) ? money(last_month.subtotal) : "-" %>
           </dd>
         </div>
 

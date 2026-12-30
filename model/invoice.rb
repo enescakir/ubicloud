@@ -95,7 +95,11 @@ class Invoice < Sequel::Model
   end
 
   def name
-    begin_time.utc.strftime("%B %Y")
+    if one_time
+      "#{begin_time.utc.strftime("%b %-d")}-#{(end_time - 1).utc.strftime("%-d, %Y")}"
+    else
+      begin_time.utc.strftime("%B %Y")
+    end
   end
 
   class ReissueError < StandardError; end
@@ -197,40 +201,7 @@ class Invoice < Sequel::Model
     end
 
     errors = []
-    billing_info.payment_methods.each do |pm|
-      begin
-        payment_intent = StripeClient.payment_intents.create({
-          amount: charge_amount_cents,
-          currency: charge_currency,
-          confirm: true,
-          off_session: true,
-          customer: billing_info.stripe_id,
-          payment_method: pm.stripe_id,
-        })
-      rescue Stripe::CardError => e
-        Clog.emit("Invoice couldn't charged.", {invoice_not_charged: {ubid:, payment_method: pm.ubid, error: e.message}})
-        errors << e.message
-        next
-      end
-
-      unless payment_intent.status == "succeeded"
-        Clog.emit("BUG: payment intent should succeed here", {invoice_not_charged: {ubid:, payment_method: pm.ubid, intent_id: payment_intent.id, error: payment_intent.status}})
-        next
-      end
-
-      Clog.emit("Invoice charged.", {invoice_charged: {ubid:, payment_method: pm.ubid, cost: amount}})
-      self.status = "paid"
-      content.merge!({
-        "payment_method" => {
-          "id" => pm.id,
-          "stripe_id" => pm.stripe_id,
-        },
-        "payment_intent" => payment_intent.id,
-        "paid_at" => Time.at(payment_intent.created).utc,
-      })
-      save(columns: [:status, :content])
-      project.verify_by_payment(amount)
-
+    if charge_payment_methods(billing_info, amount, errors)
       send_success_email
       return true
     end
@@ -240,6 +211,22 @@ class Invoice < Sequel::Model
     save(columns: [:content])
     send_failure_email(errors)
     false
+  end
+
+  # Charges a one-time invoice when the customer makes the change that it
+  # bills. It raises if no payment method can be charged, so the caller can
+  # roll back the change and the invoice.
+  def charge_one_time
+    amount = content["cost"].to_f.round(2)
+    if amount < Config.minimum_invoice_charge_threshold
+      update(status: "below_minimum_threshold")
+      return
+    end
+
+    errors = []
+    unless (billing_info = BillingInfo[content.dig("billing_info", "id")]) && charge_payment_methods(billing_info, amount, errors)
+      fail CloverError.new(400, "PaymentFailed", "We could not charge your card: #{errors.empty? ? "no payment method" : errors.join(" ")}")
+    end
   end
 
   def send_success_email
@@ -498,6 +485,46 @@ class Invoice < Sequel::Model
 
   private
 
+  def charge_payment_methods(billing_info, amount, errors)
+    billing_info.payment_methods.each do |pm|
+      begin
+        payment_intent = StripeClient.payment_intents.create({
+          amount: charge_amount_cents,
+          currency: charge_currency,
+          confirm: true,
+          off_session: true,
+          customer: billing_info.stripe_id,
+          payment_method: pm.stripe_id,
+        })
+      rescue Stripe::CardError => e
+        Clog.emit("Invoice couldn't charged.", {invoice_not_charged: {ubid:, payment_method: pm.ubid, error: e.message}})
+        errors << e.message
+        next
+      end
+
+      unless payment_intent.status == "succeeded"
+        Clog.emit("BUG: payment intent should succeed here", {invoice_not_charged: {ubid:, payment_method: pm.ubid, intent_id: payment_intent.id, error: payment_intent.status}})
+        next
+      end
+
+      Clog.emit("Invoice charged.", {invoice_charged: {ubid:, payment_method: pm.ubid, cost: amount}})
+      self.status = "paid"
+      content.merge!({
+        "payment_method" => {
+          "id" => pm.id,
+          "stripe_id" => pm.stripe_id,
+        },
+        "payment_intent" => payment_intent.id,
+        "paid_at" => Time.at(payment_intent.created).utc,
+      })
+      save(columns: [:status, :content])
+      project.verify_by_payment(amount)
+      return true
+    end
+
+    false
+  end
+
   def billing_recipients(billing_email)
     receivers = [billing_email]
     receivers.concat(Authorization.allowed_accounts_dataset(project.id, "Project:billing", project).select_map(:email))
@@ -523,6 +550,7 @@ end
 #  begin_time     | timestamp with time zone | NOT NULL
 #  end_time       | timestamp with time zone | NOT NULL
 #  status         | text                     | NOT NULL DEFAULT 'unpaid'::text
+#  one_time       | boolean                  | NOT NULL DEFAULT false
 # Indexes:
 #  invoice_pkey             | PRIMARY KEY btree (id)
 #  invoice_project_id_index | btree (project_id)

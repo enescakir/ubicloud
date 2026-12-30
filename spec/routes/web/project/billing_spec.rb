@@ -619,6 +619,19 @@ RSpec.describe Clover, "billing" do
         expect(page.status_code).to eq(200)
       end
 
+      it "shows the last monthly invoice as last month and lists one-time invoices" do
+        allow(Time).to receive(:now).and_return(Time.utc(2026, 12, 20))
+        expect(customers_service).to receive(:retrieve).with(billing_info.stripe_id).and_return({"name" => "John Doe", "address" => {"country" => "US"}, "metadata" => {}}).at_least(:once)
+        content = {"invoice_version" => 2, "resources" => [], "subtotal" => 1.0, "discounts" => [], "credits" => [], "discount" => 0.0, "credit" => 0.0, "cost" => 1.0}
+        Invoice.create(project_id: project.id, content:, begin_time: Time.utc(2026, 11), end_time: Time.utc(2026, 12), invoice_number: "1", status: "paid", created_at: Time.utc(2026, 12, 1))
+        Invoice.create(project_id: project.id, content: content.merge("subtotal" => 0.73, "cost" => 0.73), begin_time: Time.utc(2026, 12, 18), end_time: Time.utc(2027, 1), invoice_number: "2", status: "paid", created_at: Time.utc(2026, 12, 18), one_time: true)
+
+        visit "#{project.path}/billing"
+
+        within("#billing-summary div", text: "Last Month") { expect(find("dd").text).to eq "$1.00" }
+        expect(page.all("#invoices tbody td[scope=row] a").map(&:text)).to eq ["December 2026", "Dec 18-31, 2026", "November 2026"]
+      end
+
       it "list invoices of project" do
         expect(customers_service).to receive(:retrieve).with(billing_info.stripe_id).and_return({"name" => "John Doe", "address" => {"country" => "NL"}, "metadata" => {}}).at_least(:once)
         bi = billing_record(Time.utc(2023, 6), Time.utc(2023, 7))

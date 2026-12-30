@@ -43,23 +43,100 @@ class GithubRepository < Sequel::Model
     installation.cache_storage_gib + (extra_cache_storage_gib || 0)
   end
 
-  def update_extra_cache_storage_gib(gib)
+  def update_extra_cache_storage_gib(gib, from: Time.now)
     DB.transaction do
       update(extra_cache_storage_gib: gib)
 
       project = installation.project
       if project.billable
-        active_billing_record&.finalize
+        finalize_cache_storage_billing(from)
         if gib
           BillingRecord.create(
             project_id: project.id,
             resource_id: id,
             resource_name: name,
-            billing_rate_id: BillingRate.from_resource_properties("GitHubCacheStorage", "standard", "global")["id"],
+            span: Sequel.pg_range(from..),
+            billing_rate_id: self.class.cache_storage_billing_rate_id,
             amount: gib,
           )
         end
       end
+    end
+  end
+
+  # A self-serve increase bills the new size from the next month, so a
+  # record can start after the given time. Such a record is deleted.
+  def finalize_cache_storage_billing(at = Time.now)
+    records = BillingRecord.where(resource_id: id)
+    records.where { lower(span) >= at }.destroy
+    records
+      .where(Sequel.pg_range(:span).contains(Sequel.cast(at, :timestamptz)))
+      .update(span: Sequel.function(:tstzrange, Sequel.function(:lower, :span), at))
+  end
+
+  def self.cache_storage_step_gib
+    25
+  end
+
+  def self.self_serve_extra_cache_storage_limit_gib
+    500
+  end
+
+  def self.cache_storage_billing_rate_id
+    BillingRate.from_resource_properties("GitHubCacheStorage", "standard", "global")["id"]
+  end
+
+  def self.cache_storage_unit_price
+    BillingRate.unit_price_from_resource_properties("GitHubCacheStorage", "standard", "global")
+  end
+
+  def self.cache_storage_monthly_price(gib)
+    (gib * cache_storage_unit_price * InvoiceGenerator::MONTHLY_CAP_MINUTES).round(2)
+  end
+
+  def self.cache_storage_price_until_month_end(gib, now: Time.now)
+    now = now.utc
+    next_month = Date.new(now.year, now.month) >> 1
+    minutes = [(Time.utc(next_month.year, next_month.month) - now) / 60, InvoiceGenerator::MONTHLY_CAP_MINUTES].min
+    (gib * minutes * cache_storage_unit_price).round(2)
+  end
+
+  def invoice_cache_storage_increase?
+    !!(installation.project.billable && Config.stripe_secret_key)
+  end
+
+  # The customer pays the added storage until the end of this month on a
+  # one-time invoice, and the monthly invoice bills the new size from the
+  # next month. The caller sends the invoice email after the commit.
+  def increase_cache_storage(extra_gib)
+    unless invoice_cache_storage_increase?
+      update_extra_cache_storage_gib(extra_gib)
+      return
+    end
+
+    DB.transaction do
+      eur_rate = DB[:exchange_rate].where { date > Date.today - 7 }.reverse(:date).get(:usd_to_eur)
+      fail CloverError.new(503, "ExchangeRateUnavailable", "We cannot create the invoice now. Please try again later.") unless eur_rate
+
+      project = installation.project
+      # Serializes the invoice numbers of the project
+      project.lock!(:no_key_update)
+      now = Time.now.utc
+      month = Date.new(now.year, now.month) >> 1
+      next_month = Time.utc(month.year, month.month)
+      record = BillingRecord.new(
+        project_id: project.id,
+        resource_id: id,
+        resource_name: name,
+        span: Sequel.pg_range(now...next_month),
+        billing_rate_id: self.class.cache_storage_billing_rate_id,
+        amount: extra_gib - (extra_cache_storage_gib || 0),
+        resource_tags: {},
+      )
+      invoice = InvoiceGenerator.new(now, next_month, save_result: true, project_ids: [project.id], eur_rate:, one_time_billing_records: [record]).run.first
+      update_extra_cache_storage_gib(extra_gib, from: next_month)
+      invoice.charge_one_time
+      invoice
     end
   end
 

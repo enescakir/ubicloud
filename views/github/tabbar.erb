@@ -1,4 +1,4 @@
-<%# locals: (parent_breadcrumbs: [].freeze) %>
+<%# locals: (parent_breadcrumbs: [].freeze, caches_active: nil) %>
 
 <%== part(
   "components/page_header",
@@ -18,7 +18,7 @@
     ["Active Runners", "#{installation_path}/runner"],
     ["Workflow Runs", "#{installation_path}/runs", (true if @run)],
     ["Analytics", "#{installation_path}/analytics"],
-    ["Caches", "#{installation_path}/cache"],
+    ["Caches", "#{installation_path}/cache", caches_active],
     ["Settings", "#{installation_path}/setting"]
   ]
 ) %>

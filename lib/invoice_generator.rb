@@ -7,8 +7,9 @@ class InvoiceGenerator
   include InvoiceRules
 
   CURRENT_INVOICE_VERSION = 2
+  MONTHLY_CAP_MINUTES = 672 * 60
 
-  def initialize(begin_time, end_time, save_result: false, project_ids: [], discounts_and_credits_hashes: nil, eur_rate: nil, billing_info: nil)
+  def initialize(begin_time, end_time, save_result: false, project_ids: [], discounts_and_credits_hashes: nil, eur_rate: nil, billing_info: nil, one_time_billing_records: nil)
     @begin_time = begin_time
     @end_time = end_time
     @save_result = save_result
@@ -16,6 +17,7 @@ class InvoiceGenerator
     @discounts_and_credits_hashes = discounts_and_credits_hashes
     @eur_rate = eur_rate
     @billing_info = billing_info
+    @one_time_billing_records = one_time_billing_records
     if @save_result && !@eur_rate
       raise ArgumentError, "eur_rate must be provided when save_result is true"
     end
@@ -230,7 +232,7 @@ class InvoiceGenerator
           invoice_order = format("%04d", project.invoices.count + 1)
           invoice_number = "#{invoice_month}-#{invoice_customer}-#{invoice_order}"
 
-          invoice = Invoice.create(project_id: project.id, invoice_number:, content: project_content, begin_time: @begin_time, end_time: @end_time)
+          invoice = Invoice.create(project_id: project.id, invoice_number:, content: project_content, begin_time: @begin_time, end_time: @end_time, one_time: !@one_time_billing_records.nil?)
 
           # Use dataset update instead of model update because model updates deal with
           # values and this requires an expression.
@@ -253,7 +255,7 @@ class InvoiceGenerator
       .where { |br| Sequel.pg_range(br.span).overlaps(Sequel.pg_range(@begin_time...@end_time)) }
     billing_records = billing_records.where(project_id: @project_ids) unless @project_ids.empty?
 
-    self.class.priced_records(billing_records.all, @begin_time, @end_time).map do |br, duration, cost|
+    self.class.priced_records(@one_time_billing_records || billing_records.all, @begin_time, @end_time).map do |br, duration, cost|
       {
         project: br.project,
         resource_id: br.resource_id,
@@ -281,10 +283,9 @@ class InvoiceGenerator
       slot ? [br.resource_id, slot] : br.id
     end
 
-    monthly_cap = 672 * 60
     groups.flat_map do |_, group|
       raw_durations = group.map { it.duration(begin_time, end_time).ceil }
-      scale_factor = [monthly_cap.fdiv(raw_durations.sum), 1.0].min
+      scale_factor = [MONTHLY_CAP_MINUTES.fdiv(raw_durations.sum), 1.0].min
       group.zip(raw_durations).map do |br, raw_duration|
         duration = (raw_duration * scale_factor).round
         [br, duration, (br.amount * duration * br.billing_rate["unit_price"]).round(3)]

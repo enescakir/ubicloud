@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "stripe"
 require_relative "../spec_helper"
 
 RSpec.describe GithubRepository do
@@ -139,6 +140,125 @@ RSpec.describe GithubRepository do
       github_repository.update_extra_cache_storage_gib(300)
       expect(github_repository.reload.extra_cache_storage_gib).to eq(300)
       expect(github_repository.active_billing_record).to be_nil
+    end
+  end
+
+  describe "cache storage increase" do
+    let(:project) { github_repository.installation.project }
+    let(:payment_intents_service) { instance_double(Stripe::PaymentIntentService) }
+    let(:now) { Time.utc(2026, 12, 11, 12) }
+    let(:next_month) { Time.utc(2027, 1) }
+
+    def enable_billing
+      customers_service = instance_double(Stripe::CustomerService)
+      allow(customers_service).to receive(:retrieve).with("cs_1234567890").and_return({"name" => "ACME Inc.", "address" => {"country" => "US"}, "metadata" => {}})
+      allow(StripeClient).to receive_messages(customers: customers_service, payment_intents: payment_intents_service)
+      allow(Config).to receive(:stripe_secret_key).and_return("secret_key")
+      project.update(billing_info_id: BillingInfo.create(stripe_id: "cs_1234567890").id)
+      PaymentMethod.create(billing_info_id: project.billing_info_id, stripe_id: "pm_1")
+      DB[:exchange_rate].insert(date: Date.today, usd_to_eur: BigDecimal("0.9"))
+      allow(Time).to receive(:now).and_return(now)
+    end
+
+    def expect_charge(cents)
+      # rubocop:disable RSpec/VerifiedDoubles
+      expect(payment_intents_service).to receive(:create).with(hash_including(amount: cents, currency: "usd", customer: "cs_1234567890", payment_method: "pm_1"))
+        .and_return(double(Stripe::PaymentIntent, status: "succeeded", id: "pi_1234567890", created: now.to_i))
+      # rubocop:enable RSpec/VerifiedDoubles
+    end
+
+    def cache_storage_records
+      BillingRecord.where(resource_id: github_repository.id).order(Sequel.function(:lower, :span)).map { [it.span.begin, it.span.end, it.amount.to_i] }
+    end
+
+    it "prices extra storage per month" do
+      expect(described_class.cache_storage_monthly_price(25)).to eq(1.0)
+    end
+
+    it "prices extra storage until the end of the month" do
+      expect(described_class.cache_storage_price_until_month_end(25, now: Time.utc(2026, 12, 11, 12))).to eq(0.73)
+      expect(described_class.cache_storage_price_until_month_end(50, now: Time.utc(2026, 12, 1))).to eq(2.0)
+      expect(described_class.cache_storage_price_until_month_end(25, now: Time.utc(2026, 12, 25))).to eq(0.25)
+    end
+
+    it "increases the limit and bills it from now if billing is not enabled" do
+      github_repository.update(extra_cache_storage_gib: 30)
+      expect(github_repository.invoice_cache_storage_increase?).to be false
+      expect(github_repository.increase_cache_storage(55)).to be_nil
+      expect(github_repository.reload.extra_cache_storage_gib).to eq(55)
+      expect(github_repository.active_billing_record.amount).to eq(55)
+      expect(Invoice.count).to eq(0)
+    end
+
+    it "does not invoice the increase if the project is not billable" do
+      project.update(billable: false)
+      allow(Config).to receive(:stripe_secret_key).and_return("secret_key")
+      expect(github_repository.invoice_cache_storage_increase?).to be false
+    end
+
+    it "charges the added storage until the end of the month on a one-time invoice" do
+      enable_billing
+      github_repository.update_extra_cache_storage_gib(25, from: now - 60 * 60)
+      expect_charge(146)
+
+      invoice = github_repository.increase_cache_storage(75)
+      expect(invoice.one_time).to be true
+      expect([invoice.begin_time, invoice.end_time, invoice.status]).to eq [now, next_month, "paid"]
+      expect(invoice.invoice_number).to eq("2612-#{project.id[-10..]}-0001")
+      expect(invoice.content["resources"].map { [it["resource_name"], it["cost"]] }).to eq [["test-owner/test", 1.464]]
+      expect(invoice.content["resources"][0]["line_items"].map { it["amount"] }).to eq [50]
+      expect(github_repository.reload.extra_cache_storage_gib).to eq(75)
+      expect(cache_storage_records).to eq [[now - 60 * 60, next_month, 25], [next_month, nil, 75]]
+    end
+
+    it "replaces the billing of the next month on a second increase in the same month" do
+      enable_billing
+      expect_charge(146)
+      github_repository.increase_cache_storage(50)
+      expect_charge(73)
+
+      invoice = github_repository.increase_cache_storage(75)
+      expect(invoice.invoice_number).to eq("2612-#{project.id[-10..]}-0002")
+      expect(cache_storage_records).to eq [[next_month, nil, 75]]
+    end
+
+    it "does not charge an invoice below the minimum charge" do
+      enable_billing
+      allow(Time).to receive(:now).and_return(Time.utc(2026, 12, 31, 23))
+      expect(payment_intents_service).not_to receive(:create)
+
+      invoice = github_repository.increase_cache_storage(25)
+      expect(invoice.status).to eq("below_minimum_threshold")
+      expect(github_repository.reload.extra_cache_storage_gib).to eq(25)
+    end
+
+    it "rolls back the invoice and the limit if the card is declined" do
+      enable_billing
+      github_repository.update_extra_cache_storage_gib(25, from: now - 60 * 60)
+      expect(payment_intents_service).to receive(:create).and_raise(Stripe::CardError.new("Your card was declined.", {}))
+
+      expect { github_repository.increase_cache_storage(50) }.to raise_error(CloverError, "We could not charge your card: Your card was declined.")
+      expect(Invoice.count).to eq(0)
+      expect(github_repository.reload.extra_cache_storage_gib).to eq(25)
+      expect(cache_storage_records).to eq [[now - 60 * 60, nil, 25]]
+    end
+
+    it "does not increase the limit without a recent exchange rate" do
+      enable_billing
+      DB[:exchange_rate].update(date: Date.today - 7)
+
+      expect { github_repository.increase_cache_storage(50) }.to raise_error(CloverError, "We cannot create the invoice now. Please try again later.")
+      expect(github_repository.reload.extra_cache_storage_gib).to be_nil
+    end
+
+    it "ends the billing now if an admin changes the limit after an increase" do
+      enable_billing
+      github_repository.update_extra_cache_storage_gib(25, from: now - 60 * 60)
+      expect_charge(146)
+      github_repository.increase_cache_storage(75)
+
+      github_repository.reload.update_extra_cache_storage_gib(100)
+      expect(cache_storage_records).to eq [[now - 60 * 60, now, 25], [now, nil, 100]]
     end
   end
 
